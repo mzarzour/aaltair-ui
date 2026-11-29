@@ -45,11 +45,24 @@ for(const id of ['brief-status','brief-period','brief-app','brief-severity','bri
   return node;
  };
  const {added, removed, previousAt, currentAt, previousCount, currentCount} = comparison;
- panel.querySelector('summary').textContent = 'Critical changes since last pull · ' + added.length + ' added · ' + removed.length + ' removed';
- const when = value => new Date(value).toLocaleString('en-US', {
-  timeZone:'Etc/GMT+6', month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
- }) + ' CST';
- panel.append(el('p', previousCount + ' open Criticals on ' + when(previousAt) + ' → ' + currentCount + ' on ' + when(currentAt) + '. Compared by Apiiro ID in each pull’s saved scope.'));
+ const summary = panel.querySelector('summary');
+ const status = el('span', added.length || removed.length
+  ? added.length + ' added · ' + removed.length + ' removed'
+  : 'No changes');
+ status.className = 'change-status';
+ summary.replaceChildren(el('strong', 'Critical changes since last pull'), status);
+ const pulls = el('div', '');
+ pulls.className = 'change-pulls';
+ for (const [label, count, stamp] of [['Previous pull', previousCount, previousAt], ['Latest pull', currentCount, currentAt]]) {
+  const pull = el('div', '');
+  const time = el('time', new Date(stamp).toLocaleString('en-US', {
+   timeZone:'Etc/GMT+6', month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
+  }) + ' CST');
+  time.dateTime = stamp;
+  pull.append(el('span', label), el('strong', count.toLocaleString() + ' open'), time);
+  pulls.append(pull);
+ }
+ panel.append(pulls);
  for (const [label, rows] of [['Added', added], ['Removed', removed]]) {
   if (!rows.length) continue;
   panel.append(el('h3', label + ' (' + rows.length + ')'));
