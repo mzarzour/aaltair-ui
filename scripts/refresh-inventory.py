@@ -21,6 +21,11 @@ def paged(path,filters=None):
  if len(rows)!=total:raise ValueError('Incomplete Apiiro response')
  return rows
 def norm(url):return url.rstrip('/').removesuffix('.git').lower()
+def entity_info(risk):
+ entity=risk.get('entity')
+ if not isinstance(entity,dict):return '',{}
+ details=entity.get('details')
+ return entity.get('type') or '',details if isinstance(details,dict) else {}
 def issue_type(r):
  if 'agentic sast' in r.get('ruleName','').lower():return 'Agentic SAST'
  return {'OSS':'SCA','SAST':'SAST','OSS security':'SCA','SAST findings':'SAST','Container security':'Container Security','Secrets':'Secrets','OSS licenses':'License Compliance'}.get(r.get('riskCategory'),r.get('riskCategory') or 'Unclassified')
@@ -67,8 +72,8 @@ def build(config,catalog,risks,now):
   return m
  byrepo={}
  for r in rs:
-  e=r['entity']['details']
-  if r['entity']['type']=='Repository':byrepo.setdefault((norm(e['url']),e.get('branchName')),[]).append(r)
+  kind,e=entity_info(r)
+  if kind=='Repository' and e.get('url'):byrepo.setdefault((norm(e['url']),e.get('branchName')),[]).append(r)
  counts={};union={};matrices=[];items={}
  for i,a in enumerate(apps):
   mapped=[]
@@ -81,7 +86,7 @@ def build(config,catalog,risks,now):
   for r in {r['id']:r for r in rows}.values():
    union[r['id']]=r
    if r['id'] not in items:
-    e=r['entity']['details'];days=age(r);items[r['id']]={'id':r['id'],'issueType':issue_type(r),'title':r.get('findingName') or r.get('ruleName') or 'Security finding','severity':LEVELS.index(r['riskLevel']),'bucket':bucket(days),'days':days,'entity':e.get('name') or e.get('url') or r['entity']['type'],'branch':e.get('branchName') or '', 'url':r.get('apiiroRiskUrl',''),'vulnerability':vulnerability(r),'component':r.get('component') or '', 'repositoryUrl':e.get('url','') if r['entity']['type']=='Repository' else '', 'apps':[]}
+    kind,e=entity_info(r);days=age(r);items[r['id']]={'id':r['id'],'issueType':issue_type(r),'title':r.get('findingName') or r.get('ruleName') or 'Security finding','severity':LEVELS.index(r['riskLevel']),'bucket':bucket(days),'days':days,'entity':e.get('name') or e.get('url') or kind or 'Unknown','branch':e.get('branchName') or '', 'url':r.get('apiiroRiskUrl',''),'vulnerability':vulnerability(r),'component':r.get('component') or '', 'repositoryUrl':(e.get('url') or '') if kind=='Repository' else '', 'apps':[]}
    items[r['id']]['apps'].append(i)
  counts['total']=payload(union.values());total=matrix(union.values())
  for idx,m in [(None,total)]+list(enumerate(matrices)):
