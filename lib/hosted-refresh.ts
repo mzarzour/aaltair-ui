@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers';
+import {publishSnapshot} from './finding-ledger';
 import {readConfig} from './refresh-config';
 const snapshotKey='altair/hosted-snapshot.json', lockKey='altair/refresh-lock.json';
 export async function hostedSnapshot(){const v=await env.BUCKET!.get(snapshotKey);return v?await v.json<any>():null;}
@@ -47,8 +48,8 @@ export async function refreshHosted(){
  }
  const data:any=buildSnapshot(config,catalog,records,now);const closed=buildSnapshot(config,catalog,[...resolved.values()],now);data.resolved={asOf:now.toISOString(),from:monday,items:closed.aging.items.map(r=>({...r,days:null,resolvedOn:resolved.get(r.id).resolvedOn,closedReasonDetails:resolved.get(r.id).closedReasonDetails||'Resolved'}))};
  if((await readConfig()).etag!==etag)throw Error('Setup changed during refresh. Please retry.');
- const result={updatedAt:new Date().toISOString(),data,catalog:catalog.map(a=>({name:a.name,id:a.key,repositories:a.repositories}))};await bucket.put(snapshotKey,JSON.stringify(result),{httpMetadata:{contentType:'application/json'}});
- await bucket.put(lockKey,JSON.stringify({running:false,startedAt,completedAt:result.updatedAt}));return {updatedAt:result.updatedAt,applications:data.apps.length,findings:data.aging.items.length};
+ const updatedAt=await publishSnapshot(bucket,data,catalog.map(a=>({name:a.name,id:a.key,repositories:a.repositories})),etag,startedAt);
+ await bucket.put(lockKey,JSON.stringify({running:false,startedAt,completedAt:updatedAt}));return {updatedAt,applications:data.apps.length,findings:data.aging.items.length};
  }catch(e){await bucket.put(lockKey,JSON.stringify({running:false,startedAt,failedAt:new Date().toISOString()}));throw e;}
 }
 export async function refreshStatus(){const obj=await env.BUCKET!.get(lockKey);return obj?obj.json():{running:false};}

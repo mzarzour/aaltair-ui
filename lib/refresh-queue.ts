@@ -1,4 +1,5 @@
 import {env} from 'cloudflare:workers';
+import {liveKey,publishSnapshot} from './finding-ledger';
 import {readConfig} from './refresh-config';
 const key='altair/github-refresh-state.json';
 async function read(){const o=await env.BUCKET!.get(key);return {state:o?await o.json<any>():{status:'idle'},etag:o?.etag};}
@@ -38,7 +39,17 @@ export async function claimRefresh(manual = false){
  const {config,etag:configEtag}=await readConfig();const job=crypto.randomUUID();await save({...state,status:'running',job,configEtag,startedAt:new Date().toISOString(),localDate:date,error:null},etag);return {job,config};
 }
 export async function finishRefresh(input:any){
- const {state,etag}=await read();if(state.status!=='running'||state.job!==input.job)throw Error('Refresh job is no longer current.');
+ const {state,etag}=await read();
+ if(!input.job||state.job!==input.job)throw Error('Refresh job is no longer current.');
+ if(state.status==='complete')return {status:'complete',updatedAt:state.completedAt,findings:state.findings};
+ if(state.status!=='running')throw Error('Refresh job is no longer current.');
+ // Recover if publication succeeded but the runner lost its receipt before the state update.
+ const receipt=(await env.BUCKET!.head(liveKey))?.customMetadata;
+ if(receipt && receipt.job===input.job){
+  const findings=Number(receipt.findings);
+  await save({...state,status:'complete',completedAt:receipt.updatedAt,completedLocalDate:state.localDate,findings,error:null},etag);
+  return {status:'complete',updatedAt:receipt.updatedAt,findings};
+ }
  if(input.error){await save({...state,status:'failed',failedAt:new Date().toISOString(),error:'GitHub refresh failed. Previous snapshot retained; check the workflow run.'},etag);return {status:'failed'};}
  const {config,etag:configEtag}=await readConfig();if(configEtag!==state.configEtag)throw Error('Setup changed during retrieval. Retry refresh.');
  const data=input.data,catalog=input.catalog;
@@ -49,6 +60,6 @@ export async function finishRefresh(input:any){
  if(JSON.stringify(counts)!==JSON.stringify(data.counts?.total?.risks)||JSON.stringify(vuln)!==JSON.stringify(data.counts?.total?.vulnerabilities))throw Error('Finding totals do not reconcile.');
  for(let i=0;i<data.apps.length;i++)for(const mode of ['risks','vulnerabilities']){const expected=[0,0,0,0];data.aging.items.filter((r:any)=>r.apps.includes(i)&&(mode==='risks'||r.vulnerability)).forEach((r:any)=>expected[r.severity]++);if(JSON.stringify(expected)!==JSON.stringify(data.counts[`application-${i}`]?.[mode]))throw Error('Application totals do not reconcile.');}
  if(data.history){if(data.history.version!==2)throw Error('Unsupported history version.');const seen=new Set();if(!Array.isArray(data.history.items)||!/^\d{4}-\d{2}-\d{2}$/.test(data.history.from))throw Error('Invalid history.');for(const r of data.history.items){if(typeof r.id!=='string'||seen.has(r.id)||!Array.isArray(r.apps)||!r.apps.length||r.apps.some((i:any)=>!Number.isInteger(i)||!data.apps[i]))throw Error('Invalid history membership.');seen.add(r.id);for(const field of ['discoveredDate','fixedDate','closedDate'])if(r[field]!==null&&!/^\d{4}-\d{2}-\d{2}$/.test(r[field]))throw Error('Invalid history date.');}}
- const updatedAt=new Date().toISOString();await env.BUCKET!.put('altair/hosted-snapshot.json',JSON.stringify({updatedAt,data,catalog}),{httpMetadata:{contentType:'application/json'}});
+ const updatedAt=await publishSnapshot(env.BUCKET!,data,catalog,configEtag,input.job);
  await save({...state,status:'complete',completedAt:updatedAt,completedLocalDate:state.localDate,findings:ids.size,error:null},etag);return {status:'complete',updatedAt,findings:ids.size};
 }

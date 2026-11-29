@@ -6,12 +6,13 @@ import {projectDashboard} from '../lib/project-dashboard';
 export const dynamic = 'force-dynamic';
 export async function GET() {
  try {
-  const {config}=await readConfig();
+  const {config,etag}=await readConfig();
   const pattern=/(<script type="application\/json" id="dashboard-data">)([\s\S]*?)(<\/script>)/;
   const hosted=await hostedSnapshot();
   const catalog=hosted?.catalog||fallbackCatalog;
   const source=hosted?.data||JSON.parse(dashboard.match(pattern)![2]);
   const data=projectDashboard(source,config);
+  data.criticalChanges = hosted?.configEtag === etag ? hosted.changes : null;
   const apps=data.apps.length, repos=new Set(data.apps.flatMap((a:any)=>a.repositories.map((r:any)=>r.repositoryUrl))).size;
   const relations=data.apps.reduce((n:number,a:any)=>n+a.repositories.length,0);
   let html=dashboard.replace(pattern,(_,start,end,close)=>start+JSON.stringify(data).replace(/</g,'\\u003c')+close);
