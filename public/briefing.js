@@ -11,7 +11,7 @@ const within=(r,start)=>r.discovery!==null&&r.discovery>=start&&r.discovery<=tod
 const monthStart=Date.parse(todayText.slice(0,7)+'-01T00:00:00Z');
 const fresh=rows.filter(r=>within(r,today)),weekly=rows.filter(r=>within(r,monday)),monthly=rows.filter(r=>within(r,monthStart));
 d.apps.forEach((a,i)=>{const o=el('option','',a.name);o.value=i;$('brief-app').append(o)});
-function open(items,label,button){window.dispatchEvent(new CustomEvent('issue-type-findings',{detail:{rows:items,label,opener:button,scopeLabel:label.startsWith('Resolved')?'Resolved findings':undefined}}))}
+function open(items,label,button,criticalOnly=false){window.dispatchEvent(new CustomEvent('issue-type-findings',{detail:{rows:items,criticalOnly,label,opener:button,scopeLabel:label.startsWith('Resolved')?'Resolved findings':undefined}}))}
 names.forEach((label, severity) => {
   const items = rows.filter(row => row.severity === severity);
   const card = el('button', 'metric ' + label.toLowerCase());
@@ -19,13 +19,13 @@ names.forEach((label, severity) => {
   const heading = el('span', 'metric-head');
   heading.append(el('span', 'dot'), el('span', '', label));
   card.append(heading, el('span', 'metric-value', items.length.toLocaleString()), el('span', 'metric-bottom', 'Open security risks'));
-  card.onclick = () => open(items, label + ' open security risks', card);
+  card.onclick = () => open(items, label + ' open security risks', card, severity===0);
   $('brief-open-risks').append(card);
 });
 function metricCard(label){const card=el('article','metric');card.dataset.tone=label.startsWith('Critical')?'critical':label.startsWith('High')?'high':label.startsWith('Resolved')?'resolved':label==='New today'?'today':'week';return card;}
-for(const [label,items,description] of [['New today',fresh,'Discovered '+todayText],['New this week',weekly,'Monday through today'],['Critical this week',weekly.filter(r=>r.severity===0),'New critical findings this week'],['High this week',weekly.filter(r=>r.severity===1),'New high findings this week']]){const card=metricCard(label);card.append(el('div','metric-head',label));const b=el('button','metric-value',items.length);b.onclick=()=>open(items,label,b);card.append(b,el('div','metric-bottom',description));$('brief-cards').append(card)}
+for(const [label,items,description] of [['New today',fresh,'Discovered '+todayText],['New this week',weekly,'Monday through today'],['Critical this week',weekly.filter(r=>r.severity===0),'New critical findings this week'],['High this week',weekly.filter(r=>r.severity===1),'New high findings this week']]){const card=metricCard(label);card.append(el('div','metric-head',label));const b=el('button','metric-value',items.length);b.onclick=()=>open(items,label,b,label==='Critical this week');card.append(b,el('div','metric-bottom',description));$('brief-cards').append(card)}
 for(const [label,items] of [['Resolved yesterday',resolved.filter(r=>within(r,today))],['Resolved this week',resolved.filter(r=>within(r,monday))]]){const card=metricCard(label);card.append(el('div','metric-head',label));const b=el('button','metric-value',items.length);b.onclick=()=>open(items,label,b);card.append(b,el('div','metric-bottom','Confirmed by Apiiro lifecycle'));$('brief-cards').append(card)}
-for(const [label,severity] of [['Critical this month',0],['High this month',1]]){const items=monthly.filter(r=>r.severity===severity),card=metricCard(label);card.append(el('div','metric-head',label));const b=el('button','metric-value',items.length);b.type='button';b.onclick=()=>open(items,label,b);card.append(b,el('div','metric-bottom','Discovered this month · Central time'));$('brief-cards').append(card)}
+for(const [label,severity] of [['Critical this month',0],['High this month',1]]){const items=monthly.filter(r=>r.severity===severity),card=metricCard(label);card.append(el('div','metric-head',label));const b=el('button','metric-value',items.length);b.type='button';b.onclick=()=>open(items,label,b,severity===0);card.append(b,el('div','metric-bottom','Discovered this month · Central time'));$('brief-cards').append(card)}
 let page=0;
 function render(){const start=$('brief-period').value==='today'?today:monday,q=$('brief-search').value.trim().toLowerCase();const isResolved=$('brief-status').value==='resolved';$('brief-date-heading').textContent=isResolved?'Resolved':'Discovered';const filtered=(isResolved?resolved:rows).filter(r=>within(r,start)&&($('brief-app').value==='all'||r.apps.includes(Number($('brief-app').value)))&&($('brief-severity').value==='all'||r.severity===Number($('brief-severity').value))&&[r.title,r.component,r.entity,r.branch,r.issueType,...r.apps.map(i=>d.apps[i].name)].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.discovery-a.discovery||a.severity-b.severity||a.title.localeCompare(b.title));
 $('brief-window').textContent=new Date(start).toISOString().slice(0,10)+' – '+todayText+' · America/Chicago';

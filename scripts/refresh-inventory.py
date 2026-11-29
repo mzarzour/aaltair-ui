@@ -1,5 +1,5 @@
 """Refresh Altair from its saved application scope; never publish on retrieval failure."""
-import argparse,json,re,subprocess,urllib.request,urllib.parse,shutil
+import argparse,json,re,subprocess,urllib.request,urllib.parse,urllib.error,shutil
 from pathlib import Path
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
@@ -92,6 +92,23 @@ def build(config,catalog,risks,now):
  for idx,m in [(None,total)]+list(enumerate(matrices)):
   for mode in m:assert [sum(v) for v in m[mode]]==counts['total' if idx is None else f'application-{idx}'][mode]
  return {'apps':apps,'counts':counts,'aging':{'asOf':now.date().isoformat(),'applications':matrices,'total':total,'items':list(items.values())}}
+def cvss_score(record):
+ value=record.get('cvssScore')
+ return value if type(value) in (int,float) and 0<=value<=10 else None
+
+def enrich_critical_scores(items):
+ def lookup(item):
+  try:
+   detail=api('/rest-api/v1/risk-lifecycle/'+urllib.parse.quote(item['id'],safe=''))
+  except urllib.error.HTTPError as error:
+   if error.code!=404:raise
+   item['cvssScore']=None
+   return
+  if detail.get('id')!=item['id']:raise ValueError('Lifecycle returned an unrelated Critical finding')
+  item['cvssScore']=cvss_score(detail)
+ with ThreadPoolExecutor(max_workers=4) as pool:
+  list(pool.map(lookup,(item for item in items if item['severity']==0)))
+
 def resolved_snapshot(config,catalog,now):
  start=(now-timedelta(days=now.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
  records={}
@@ -113,7 +130,7 @@ def resolved_snapshot(config,catalog,now):
    seen.add(token)
  data=build(config,catalog,list(records.values()),now)
  for item in data['aging']['items']:
-  raw=records[item['id']];item['resolvedOn']=raw['resolvedOn'];item['closedReasonDetails']=raw.get('closedReasonDetails') or 'Resolved';item['days']=None
+  raw=records[item['id']];item['cvssScore']=cvss_score(raw);item['resolvedOn']=raw['resolvedOn'];item['closedReasonDetails']=raw.get('closedReasonDetails') or 'Resolved';item['days']=None
  return {'asOf':now.isoformat(),'from':start.isoformat(),'items':data['aging']['items']}
 def main():
  parser=argparse.ArgumentParser();parser.add_argument('--fixtures',type=Path);parser.add_argument('--config',type=Path);parser.add_argument('--output',type=Path,default=ROOT/'data/dashboard.html');args=parser.parse_args()
@@ -130,7 +147,9 @@ def main():
    if any(aid not in {a['id'] for a in r['applications']} for r in rows):raise ValueError('Apiiro application filter returned unrelated findings')
    risks+=rows
  now=datetime.now(ZoneInfo('America/Chicago'));data=build(config,catalog,risks,now)
- if not args.fixtures:data['resolved']=resolved_snapshot(config,catalog,now)
+ if not args.fixtures:
+  enrich_critical_scores(data['aging']['items'])
+  data['resolved']=resolved_snapshot(config,catalog,now)
  if not args.fixtures:
   latest=live_config()
   if latest!=config:raise ValueError('Setup changed during retrieval; retry with the new scope')
