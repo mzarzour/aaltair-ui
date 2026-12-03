@@ -6,7 +6,7 @@ Run `python3 scripts/refresh-inventory.py` from this checkout. It reads saved sc
 
 The source is now `data/dashboard.html`; do not edit generated dist files. Build with the Sites build helper and package/publish with the existing Site ID. Preserve the Worker, BUCKET binding, protected settings API, and hosted owner email secret. Settings survive redeploys in R2. Do not run old work/refresh_dashboard.py or work/build_aging.py.
 
-Runtime aging columns are 0–30, 31–60, 61–90, 91–120, 121+, Unknown. SLA applies only to Critical >30 and High >60. Source matrices retain the compatible 91+ aggregate and the browser derives split columns from individual ages.
+Runtime aging columns are 0–30, 31–60, 61–90, 91–120, 121+, Unknown. SLA applies only to Critical >5 calendar days and High >60 calendar days. Source matrices retain the compatible 91+ aggregate and the browser derives split columns from individual ages.
 
 If Apiiro access fails, retain the last publication. New scope applies only after a successful publication.
 
